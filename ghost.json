@@ -10,7 +10,7 @@
     "zh-CN": "locales/zh-CN.json"
   },
   "version": "1.0.0",
-  "releaseNotes": "1.0.0：支持自建推送接口、ntfy、WxPusher、Telegram、Server酱、Bark 多实例渠道，可在回复完成、出错、等待审批或提问时自动推送；。",
+  "releaseNotes": "1.0.0：支持自建推送接口、ntfy、WxPusher、Telegram、Server酱、Bark 多实例渠道，可在回复完成、出错、等待审批或提问时自动推送。开源代码：https://github.com/sakurakugu/cindy-custom-notify",
   "minCindyVersion": "0.1.160",
   "entry": "main.js",
   "launch": "resident",
