@@ -135,6 +135,39 @@ function splitList(raw) {
     .filter(Boolean);
 }
 
+/** 语言包：读取插件自带的 i18n JSON，键缺失时回退英文。 */
+let localeDict = null;
+
+async function readLocaleFile(name) {
+  try {
+    const res = await fetch(`/i18n/${name}.json`);
+    if (!res.ok) return {};
+    const data = await res.json();
+    return data && typeof data === 'object' ? data : {};
+  } catch {
+    return {};
+  }
+}
+
+async function loadLocaleDict() {
+  if (localeDict) return localeDict;
+  let langFile = 'zh-cn';
+  try {
+    const ctxRes = await fetch('/app-context');
+    if (ctxRes.ok) {
+      const ctx = await ctxRes.json();
+      const locale = String((ctx && (ctx.locale || ctx.language)) || '').toLowerCase();
+      langFile = locale.startsWith('zh') ? 'zh-cn' : locale ? 'en' : 'zh-cn';
+    }
+  } catch {
+    langFile = 'zh-cn';
+  }
+  const fallback = await readLocaleFile('en');
+  const current = langFile === 'en' ? fallback : await readLocaleFile(langFile);
+  localeDict = { ...fallback, ...current };
+  return localeDict;
+}
+
 /** 把消息 content（字符串 / 块数组 / 对象）压成纯文本。 */
 function extractText(content) {
   if (content == null) return '';
@@ -567,25 +600,11 @@ bc.onmessage = async (event) => {
   }
   if (msg.type === 'test-send') {
     await loadConfig(true);
-    let fallbackTitle = `${BRAND} · 测试通知`;
-    let fallbackBody = '如果你看到这条消息，说明该推送渠道已配置成功。';
-    if (!msg.title || !msg.message) {
-      try {
-        const ctxRes = await fetch('/app-context');
-        const ctx = ctxRes.ok ? await ctxRes.json() : {};
-        const locale = String((ctx && (ctx.locale || ctx.language)) || '').toLowerCase();
-        if (locale && !locale.startsWith('zh')) {
-          fallbackTitle = `${BRAND} · Test Notification`;
-          fallbackBody = 'If you see this message, this notification channel is configured correctly.';
-        }
-      } catch {
-        // 默认中文
-      }
-    }
+    const dict = await loadLocaleDict();
     const outcome = await dispatchNotifications(
       {
-        title: msg.title || fallbackTitle,
-        message: msg.message || fallbackBody,
+        title: msg.title || dict.testMsgTitle || BRAND,
+        message: msg.message || dict.testMsgBody || '',
         event: 'test',
         tags: ['white_check_mark'],
       },
