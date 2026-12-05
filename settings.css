@@ -1,0 +1,258 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 8px 4px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-primary, #1f2328);
+}
+
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card {
+  border: 1px solid var(--border-default, rgba(128, 128, 128, 0.24));
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--surface-subtle, rgba(128, 128, 128, 0.04));
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.card-title {
+  font-weight: 600;
+  font-size: 13.5px;
+}
+
+.card-sub {
+  font-size: 12px;
+  color: var(--text-secondary, #656d76);
+  margin-top: 2px;
+}
+
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.row-two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+}
+
+.row-secret {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.row-secret input {
+  flex: 1;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.field > span {
+  font-size: 12px;
+  color: var(--text-secondary, #656d76);
+}
+
+input[type="text"],
+input[type="password"],
+input[type="number"],
+select,
+textarea {
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border-default, rgba(128, 128, 128, 0.3));
+  background: var(--surface, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+}
+
+textarea {
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.conn-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.conn-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-default, rgba(128, 128, 128, 0.22));
+  font-size: 12px;
+}
+
+.conn-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.badge {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft, rgba(59, 130, 246, 0.16));
+  color: var(--accent, #2563eb);
+}
+
+.conn-ops {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.secret-status {
+  font-size: 12px;
+  color: var(--text-secondary, #656d76);
+}
+
+.console-link {
+  font-size: 12px;
+  color: var(--accent, #2563eb);
+  text-decoration: none;
+  width: fit-content;
+}
+
+.console-link:hover {
+  text-decoration: underline;
+}
+
+.actions-inline {
+  display: flex;
+  gap: 8px;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+button {
+  cursor: pointer;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 12.5px;
+  border: 1px solid transparent;
+}
+
+.btn-primary {
+  background: var(--accent, #2563eb);
+  color: #fff;
+}
+
+.btn-secondary {
+  background: transparent;
+  border-color: var(--border-default, rgba(128, 128, 128, 0.35));
+  color: inherit;
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--text-secondary, #656d76);
+  padding: 4px 8px;
+}
+
+.status-msg {
+  font-size: 12px;
+  color: var(--text-secondary, #656d76);
+}
+
+.status-msg.ok {
+  color: #16a34a;
+}
+
+.status-msg.err {
+  color: #dc2626;
+}
+
+/* 开关样式 */
+.switch {
+  position: relative;
+  display: inline-block;
+  width: 36px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.slider {
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+  border-radius: 20px;
+  background: rgba(128, 128, 128, 0.35);
+  transition: 0.2s;
+}
+
+.slider::before {
+  content: "";
+  position: absolute;
+  height: 14px;
+  width: 14px;
+  left: 3px;
+  bottom: 3px;
+  background: #fff;
+  border-radius: 50%;
+  transition: 0.2s;
+}
+
+.switch input:checked + .slider {
+  background: var(--accent, #2563eb);
+}
+
+.switch input:checked + .slider::before {
+  transform: translateX(16px);
+}

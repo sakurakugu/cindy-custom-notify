@@ -1,0 +1,7 @@
+# 打包产物（由 Cindy Forge 生成，不入库）
+*.cindy
+
+# 依赖与系统文件
+node_modules/
+.DS_Store
+Thumbs.db

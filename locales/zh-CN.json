@@ -1,0 +1,13 @@
+{
+  "name": "自定义通知",
+  "description": "支持自建推送接口、WxPusher 与 ntfy 的自动与手动通知插件，可在回复完成、出错、等待审批或提问时自动推送。",
+  "whenToUse": "需要向用户手机或桌面发送自定义推送通知、测试自建推送/WxPusher/ntfy 渠道、或查看当前自动通知配置时使用。",
+  "tools": {
+    "notify_send": {
+      "description": "向已启用的自定义通知渠道（自建推送接口、ntfy、WxPusher）发送推送通知，返回各渠道发送结果。"
+    },
+    "notify_status": {
+      "description": "查询当前自定义通知插件的渠道开关、自动触发规则与已连接服务器状态（不返回任何密钥）。"
+    }
+  }
+}

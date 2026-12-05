@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="/settings.css" />
+</head>
+<body>
+  <div class="wrap">
+    <!-- 自动触发规则 -->
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title" data-i18n="autoTitle">自动通知规则</div>
+          <div class="card-sub" data-i18n="autoSub">监听任务状态变化，自动向已启用的渠道推送消息</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="autoEnabled" />
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="checks">
+        <label class="check"><input type="checkbox" id="onTurnCompleted" /> <span data-i18n="evtCompleted">回复完成</span></label>
+        <label class="check"><input type="checkbox" id="onTurnError" /> <span data-i18n="evtError">任务出错</span></label>
+        <label class="check"><input type="checkbox" id="onApproval" /> <span data-i18n="evtApproval">等待审批</span></label>
+        <label class="check"><input type="checkbox" id="onUserInput" /> <span data-i18n="evtInput">等待提问回答</span></label>
+      </div>
+      <div class="row-two">
+        <label class="field">
+          <span data-i18n="minDuration">完成提醒最短耗时（秒）</span>
+          <input type="number" id="minDurationSeconds" min="0" max="3600" value="0" />
+        </label>
+        <label class="field">
+          <span data-i18n="cooldown">防刷屏冷却（秒）</span>
+          <input type="number" id="cooldownSeconds" min="0" max="300" value="3" />
+        </label>
+      </div>
+    </section>
+
+    <!-- 自建推送接口 -->
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title" data-i18n="customTitle">自建推送接口（Webhook / FeatherNest）</div>
+          <div class="card-sub" data-i18n="customSub">通过 HTTPS 发送自定义 JSON，Token 存于主机保险库并以 Bearer 注入</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="customEnabled" />
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="conn-list" id="customConnList"></div>
+
+      <div class="row-two">
+        <label class="field">
+          <span data-i18n="customHost">服务器域名（不含 https://）</span>
+          <input type="text" id="customHostInput" placeholder="www.sakurakugu.com" />
+        </label>
+        <label class="field">
+          <span data-i18n="customToken">访问令牌（Bearer Token）</span>
+          <input type="password" id="customTokenInput" placeholder="fn_push_..." autocomplete="off" />
+        </label>
+      </div>
+      <div class="actions-inline">
+        <button type="button" class="btn-secondary" id="addCustomConn" data-i18n="saveConn">添加 / 更新连接</button>
+      </div>
+
+      <div class="row-two">
+        <label class="field">
+          <span data-i18n="customPath">接口路径</span>
+          <input type="text" id="customPath" placeholder="/api/v1/notifications/send" />
+        </label>
+        <label class="field">
+          <span data-i18n="customMethod">请求方法</span>
+          <select id="customMethod">
+            <option value="POST">POST</option>
+            <option value="PUT">PUT</option>
+            <option value="PATCH">PATCH</option>
+          </select>
+        </label>
+      </div>
+      <label class="field">
+        <span data-i18n="customTemplate">JSON 请求体模板（支持 {{title}} {{content}} {{event}} {{time}}）</span>
+        <textarea id="customBodyTemplate" rows="2"></textarea>
+      </label>
+    </section>
+
+    <!-- ntfy -->
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title" data-i18n="ntfyTitle">ntfy 推送</div>
+          <div class="card-sub" data-i18n="ntfySub">兼容官方 ntfy.sh 与自建 ntfy 服务器</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="ntfyEnabled" />
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="conn-list" id="ntfyConnList"></div>
+
+      <div class="row-two">
+        <label class="field">
+          <span data-i18n="ntfyHost">服务器域名（不含 https://）</span>
+          <input type="text" id="ntfyHostInput" placeholder="api.sakurakugu.com" />
+        </label>
+        <label class="field">
+          <span data-i18n="ntfyToken">访问令牌（Bearer Token）</span>
+          <input type="password" id="ntfyTokenInput" placeholder="tk_... / fn_push_..." autocomplete="off" />
+        </label>
+      </div>
+      <div class="actions-inline">
+        <button type="button" class="btn-secondary" id="addNtfyConn" data-i18n="saveConn">添加 / 更新连接</button>
+      </div>
+
+      <div class="row-two">
+        <label class="field">
+          <span data-i18n="ntfyTopic">默认主题（Topic）</span>
+          <input type="text" id="ntfyDefaultTopic" placeholder="cindy" />
+        </label>
+        <label class="field">
+          <span data-i18n="ntfyPriority">默认优先级</span>
+          <select id="ntfyDefaultPriority">
+            <option value="min">min</option>
+            <option value="low">low</option>
+            <option value="default">default</option>
+            <option value="high">high</option>
+            <option value="urgent">urgent</option>
+          </select>
+        </label>
+      </div>
+      <label class="check">
+        <input type="checkbox" id="ntfyMarkdown" />
+        <span data-i18n="ntfyMarkdown">启用 Markdown 渲染</span>
+      </label>
+    </section>
+
+    <!-- WxPusher -->
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title" data-i18n="wxTitle">WxPusher 微信推送</div>
+          <div class="card-sub" data-i18n="wxSub">AppToken 加密存于主机保险库，支持 UID 与 Topic ID</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="wxEnabled" />
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="secret-status" id="wxSecretStatus"></div>
+      <div class="row-secret">
+        <input type="password" id="wxAppTokenInput" placeholder="AT_..." autocomplete="off" />
+        <button type="button" class="btn-secondary" id="saveWxToken" data-i18n="saveToken">保存密钥</button>
+        <button type="button" class="btn-ghost" id="clearWxToken" data-i18n="clear">清除</button>
+      </div>
+      <a class="console-link" href="https://wxpusher.zjiecode.com/admin/main/app/appInfo" data-i18n="wxConsole">前往 WxPusher 控制台获取 AppToken ↗</a>
+
+      <div class="row-two">
+        <label class="field">
+          <span data-i18n="wxUids">接收者 UID（多个用逗号分隔）</span>
+          <input type="text" id="wxUids" placeholder="UID_xxx, UID_yyy" />
+        </label>
+        <label class="field">
+          <span data-i18n="wxTopics">Topic ID（多个用逗号分隔）</span>
+          <input type="text" id="wxTopicIds" placeholder="12345" />
+        </label>
+      </div>
+      <label class="field">
+        <span data-i18n="wxContentType">正文格式</span>
+        <select id="wxContentType">
+          <option value="1">纯文本 (1)</option>
+          <option value="2">HTML (2)</option>
+          <option value="3">Markdown (3)</option>
+        </select>
+      </label>
+    </section>
+
+    <!-- 底部操作栏 -->
+    <div class="footer">
+      <button type="button" class="btn-primary" id="saveAll" data-i18n="saveSettings">保存设置</button>
+      <button type="button" class="btn-secondary" id="testAll" data-i18n="testSend">发送测试通知</button>
+      <span class="status-msg" id="statusMsg"></span>
+    </div>
+  </div>
+  <script src="/settings.js"></script>
+</body>
+</html>
