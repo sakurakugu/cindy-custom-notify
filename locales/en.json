@@ -1,13 +1,13 @@
 {
   "name": "Custom Notify",
-  "description": "Automatic and manual push notifications for self-hosted webhooks, WxPusher, and ntfy when tasks finish, fail, or need your attention.",
-  "whenToUse": "Use when sending push notifications to self-hosted endpoints, WxPusher, or ntfy, testing notification channels, or checking auto-notify settings.",
+  "description": "Automatic and manual push notifications for self-hosted webhooks, ntfy, WxPusher, Telegram, ServerChan and Bark when tasks finish, fail, or need your attention.",
+  "whenToUse": "Use when sending push notifications to self-hosted endpoints, ntfy, WxPusher, Telegram, ServerChan or Bark, testing channels, or checking auto-notify settings.",
   "tools": {
     "notify_send": {
-      "description": "Send a push notification to enabled channels (self-hosted endpoint, ntfy, WxPusher) and return per-channel delivery results."
+      "description": "Send a push notification to enabled channels (self-hosted endpoint, ntfy, WxPusher, Telegram, ServerChan, Bark) and return per-channel delivery results."
     },
     "notify_status": {
-      "description": "Check enabled channels, auto-trigger rules, and configured connection status without exposing secrets."
+      "description": "Check send order, enabled channels, auto-trigger rules and configured connection status without exposing secrets."
     }
   }
 }

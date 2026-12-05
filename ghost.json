@@ -2,33 +2,32 @@
   "schemaVersion": 3,
   "id": "custom-notify",
   "name": "自定义通知",
-  "description": "支持自建推送接口、WxPusher 与 ntfy 的自动与手动通知插件，可在回复完成、出错、等待审批或提问时自动推送。",
-  "whenToUse": "需要向用户手机或桌面发送自定义推送通知、测试自建推送/WxPusher/ntfy 渠道、或查看当前自动通知配置时使用。",
+  "description": "支持自建推送接口、ntfy、WxPusher、Telegram、Server酱、Bark 的自动与手动通知的插件，可在回复完成、出错、等待审批或提问时自动推送。",
+  "whenToUse": "需要向用户手机或桌面发送自定义推送通知、测试自建推送/ntfy/WxPusher/Telegram/Server酱/Bark 渠道、或查看当前自动通知配置时使用。",
   "locales": {
     "en": "locales/en.json",
     "zh-CN": "locales/zh-CN.json"
   },
-  "version": "1.0.0",
+  "version": "1.4.0",
+  "releaseNotes": "支持多实例推送渠道（同一类型可添加多个）；设置页分为自动通知规则、已启用的渠道（拖动排序 + Switch 开关 + 单条测试/编辑/删除）和新增推送渠道三张卡片；拆分独立 i18n.js；优化左右留白与滚动条对齐。",
   "minCindyVersion": "0.1.160",
   "entry": "main.js",
   "launch": "resident",
   "command": "通知",
   "settingsHtml": "settings.html",
   "subscribe": {
-    "topics": [
-      "turn",
-      "activity"
-    ]
+    "topics": ["turn", "activity"]
+  },
+  "agent": {
+    "hostTools": ["history"]
   },
   "network": {
-    "hosts": [
-      "wxpusher.zjiecode.com"
-    ],
+    "hosts": ["wxpusher.zjiecode.com", "api.telegram.org", "sctapi.ftqq.com", "api.day.app"],
     "connections": [
       {
         "key": "custom_push",
         "label": "自建推送服务",
-        "maxConnections": 4,
+        "maxConnections": 8,
         "inject": {
           "header": "Authorization",
           "format": "Bearer {value}"
@@ -37,7 +36,7 @@
       {
         "key": "ntfy_server",
         "label": "ntfy 服务器",
-        "maxConnections": 4,
+        "maxConnections": 8,
         "inject": {
           "header": "Authorization",
           "format": "Bearer {value}"
@@ -54,18 +53,34 @@
       {
         "key": "wxpusher_app_token",
         "label": "WxPusher AppToken",
-        "methods": [
-          "wxpusher/send"
-        ],
+        "methods": ["notify/wxpusher"],
         "hint": "在 WxPusher 后台获取的 AT_ 开头的 AppToken",
         "url": "https://wxpusher.zjiecode.com/admin/main/app/appInfo"
+      },
+      {
+        "key": "telegram_bot_token",
+        "label": "Telegram 机器人的密钥",
+        "methods": ["notify/telegram"],
+        "hint": "通过 @BotFather 从机器人获取的密钥，形如 123456:ABC-DEF..."
+      },
+      {
+        "key": "serverchan_key",
+        "label": "Server酱 SendKey",
+        "methods": ["notify/serverchan"],
+        "hint": "在 Server酱³ 后台获取的 SendKey，形如 sctp123abc..."
+      },
+      {
+        "key": "bark_key",
+        "label": "Bark 设备密钥",
+        "methods": ["notify/bark"],
+        "hint": "在 Bark App 首页显示的设备密钥，形如 abcDEF123..."
       }
     ]
   },
   "tools": [
     {
       "name": "notify_send",
-      "description": "向已启用的自定义通知渠道（自建推送接口、ntfy、WxPusher）发送推送通知，返回各渠道发送结果。",
+      "description": "向已启用的自定义通知渠道（自建推送接口、ntfy、WxPusher、Telegram、Server酱、Bark）发送推送通知，返回各渠道发送结果。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -79,13 +94,8 @@
           },
           "channel": {
             "type": "string",
-            "enum": [
-              "all",
-              "custom",
-              "ntfy",
-              "wxpusher"
-            ],
-            "description": "目标渠道：all（全部已启用渠道，默认）、custom（自建推送）、ntfy、wxpusher"
+            "enum": ["all", "custom", "ntfy", "wxpusher", "telegram", "serverchan", "bark"],
+            "description": "目标渠道：all（全部已启用目标，默认）或指定某类渠道"
           },
           "topic": {
             "type": "string",
@@ -93,13 +103,7 @@
           },
           "priority": {
             "type": "string",
-            "enum": [
-              "min",
-              "low",
-              "default",
-              "high",
-              "urgent"
-            ],
+            "enum": ["min", "low", "default", "high", "urgent"],
             "description": "仅 ntfy 有效：消息优先级"
           },
           "click": {
@@ -111,14 +115,12 @@
             "description": "是否以 Markdown 格式渲染正文"
           }
         },
-        "required": [
-          "message"
-        ]
+        "required": ["message"]
       }
     },
     {
       "name": "notify_status",
-      "description": "查询当前自定义通知插件的渠道开关、自动触发规则与已连接服务器状态（不返回任何密钥）。",
+      "description": "查询当前自定义通知插件的自动触发规则、已配置的推送渠道列表与发送顺序（不返回任何密钥）。",
       "parameters": {
         "type": "object",
         "properties": {}

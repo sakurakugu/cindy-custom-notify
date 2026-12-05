@@ -1,49 +1,92 @@
 'use strict';
 
 const CHANNEL_NAME = 'custom-notify';
-const DEFAULT_CONFIG = {
-  auto: {
-    enabled: true,
-    onTurnCompleted: true,
-    onTurnError: true,
-    onApproval: true,
-    onUserInput: true,
-    minDurationSeconds: 0,
-    cooldownSeconds: 3,
-  },
-  custom: {
-    enabled: false,
-    path: '/api/v1/notifications/send',
-    method: 'POST',
-    bodyTemplate: '{"title":"{{title}}","content":"{{content}}"}',
-  },
-  ntfy: {
-    enabled: false,
-    defaultTopic: 'cindy',
-    defaultPriority: 'default',
-    markdown: false,
-  },
-  wxpusher: {
-    enabled: false,
-    uids: '',
-    topicIds: '',
-    contentType: 1,
-  },
+const BRAND = 'Cindy';
+const CHANNEL_TYPES = ['custom', 'ntfy', 'wxpusher', 'telegram', 'serverchan', 'bark'];
+const DEFAULT_BODY_TEMPLATE = '{"title":"{{title}}","content":"{{content}}"}';
+
+const DEFAULT_AUTO = {
+  enabled: true,
+  onTurnCompleted: true,
+  onTurnError: true,
+  onApproval: true,
+  onUserInput: true,
+  minDurationSeconds: 0,
+  cooldownSeconds: 3,
+  sendMode: 'parallel',
+  snippetLimit: 5000,
 };
 
 let cachedConfig = null;
-const pendingApprovals = new Set();
-const pendingInputs = new Set();
 const lastSentMap = new Map();
+const sessionTitleCache = new Map();
 
-function mergeConfig(raw) {
-  const src = raw && typeof raw === 'object' ? raw : {};
-  return {
-    auto: { ...DEFAULT_CONFIG.auto, ...(src.auto && typeof src.auto === 'object' ? src.auto : {}) },
-    custom: { ...DEFAULT_CONFIG.custom, ...(src.custom && typeof src.custom === 'object' ? src.custom : {}) },
-    ntfy: { ...DEFAULT_CONFIG.ntfy, ...(src.ntfy && typeof src.ntfy === 'object' ? src.ntfy : {}) },
-    wxpusher: { ...DEFAULT_CONFIG.wxpusher, ...(src.wxpusher && typeof src.wxpusher === 'object' ? src.wxpusher : {}) },
+/* ───────────────────────────── 配置 ───────────────────────────── */
+
+function normalizeTarget(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const type = String(raw.type || '');
+  if (!CHANNEL_TYPES.includes(type)) return null;
+  const id = String(raw.id || '').trim();
+  if (!id) return null;
+
+  const base = {
+    id,
+    type,
+    name: String(raw.name || '').trim(),
+    enabled: raw.enabled !== false,
   };
+
+  if (type === 'custom') {
+    return {
+      ...base,
+      host: String(raw.host || '').trim().toLowerCase(),
+      path: String(raw.path || '/api/v1/notifications/send').trim() || '/api/v1/notifications/send',
+      method: ['POST', 'PUT', 'PATCH'].includes(String(raw.method || 'POST').toUpperCase())
+        ? String(raw.method).toUpperCase()
+        : 'POST',
+      bodyTemplate: String(raw.bodyTemplate || DEFAULT_BODY_TEMPLATE),
+    };
+  }
+  if (type === 'ntfy') {
+    return {
+      ...base,
+      host: String(raw.host || '').trim().toLowerCase(),
+      topic: String(raw.topic || 'cindy').trim() || 'cindy',
+      priority: String(raw.priority || 'default').trim() || 'default',
+      markdown: Boolean(raw.markdown),
+    };
+  }
+  if (type === 'wxpusher') {
+    return {
+      ...base,
+      uids: String(raw.uids || '').trim(),
+      topicIds: String(raw.topicIds || '').trim(),
+      contentType: [1, 2, 3].includes(Number(raw.contentType)) ? Number(raw.contentType) : 1,
+    };
+  }
+  if (type === 'telegram') {
+    return {
+      ...base,
+      chatId: String(raw.chatId || '').trim(),
+    };
+  }
+  if (type === 'bark') {
+    return {
+      ...base,
+      group: String(raw.group || 'Cindy').trim() || 'Cindy',
+    };
+  }
+  return base;
+}
+
+function normalizeConfig(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const auto = { ...DEFAULT_AUTO, ...(src.auto && typeof src.auto === 'object' ? src.auto : {}) };
+  const targets = Array.isArray(src.targets)
+    ? src.targets.map(normalizeTarget).filter(Boolean)
+    : [];
+  return { auto, targets };
 }
 
 async function loadConfig(force) {
@@ -51,58 +94,29 @@ async function loadConfig(force) {
   try {
     const res = await fetch('/kv');
     const data = res.ok ? await res.json() : {};
-    cachedConfig = mergeConfig(data);
+    cachedConfig = normalizeConfig(data);
   } catch {
-    cachedConfig = mergeConfig({});
+    cachedConfig = normalizeConfig({});
   }
   return cachedConfig;
 }
 
-async function getConnections() {
-  try {
-    const res = await fetch('/connections');
-    if (!res.ok) return [];
-    const list = await res.json();
-    return Array.isArray(list) ? list : [];
-  } catch {
-    return [];
-  }
-}
-
-async function getSecretsStatus() {
-  try {
-    const res = await fetch('/secrets');
-    if (!res.ok) return [];
-    const list = await res.json();
-    return Array.isArray(list) ? list : [];
-  } catch {
-    return [];
-  }
-}
-
-function pickConnection(groups, key) {
-  const group = groups.find((g) => g && g.key === key);
-  if (!group || !Array.isArray(group.connections) || group.connections.length === 0) return null;
-  return group.connections.find((c) => c.isDefault) || group.connections[0];
-}
+/* ───────────────────────────── 文本工具 ───────────────────────────── */
 
 function encodeRfc2047(text) {
   const str = String(text || '');
   if (/^[\x20-\x7E]*$/.test(str)) return str;
   const bytes = new TextEncoder().encode(str);
   let binary = '';
-  for (let i = 0; i < bytes.length; i += 1) {
-    binary += String.fromCharCode(bytes[i]);
-  }
+  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
   return `=?UTF-8?B?${btoa(binary)}?=`;
 }
 
 function renderJsonTemplate(template, vars) {
-  const tpl = String(template || DEFAULT_CONFIG.custom.bodyTemplate);
+  const tpl = String(template || DEFAULT_BODY_TEMPLATE);
   return tpl.replace(/\{\{(title|content|event|time|sessionId)\}\}/g, (_, key) => {
-    const val = vars[key] == null ? '' : String(vars[key]);
-    // 去掉 JSON.stringify 两侧引号，安全嵌入 JSON 字符串内部
-    return JSON.stringify(val).slice(1, -1);
+    const value = vars[key] == null ? '' : String(vars[key]);
+    return JSON.stringify(value).slice(1, -1);
   });
 }
 
@@ -110,28 +124,112 @@ function formatDuration(ms) {
   const sec = Math.max(0, Math.round(Number(ms || 0) / 1000));
   if (sec < 60) return `${sec} 秒`;
   const min = Math.floor(sec / 60);
-  const rem = sec % 60;
-  return rem > 0 ? `${min} 分 ${rem} 秒` : `${min} 分钟`;
+  const rest = sec % 60;
+  return rest > 0 ? `${min} 分 ${rest} 秒` : `${min} 分钟`;
 }
 
 function splitList(raw) {
   return String(raw || '')
     .split(/[\s,，;；]+/)
-    .map((s) => s.trim())
+    .map((item) => item.trim())
     .filter(Boolean);
 }
 
-async function sendCustom(cfg, connections, payload, callId) {
-  const conn = pickConnection(connections, 'custom_push');
-  if (!conn || !conn.host) {
-    return { channel: 'custom', ok: false, error: '未添加自建推送服务连接，请先在插件设置中添加域名和令牌' };
+/** 把消息 content（字符串 / 块数组 / 对象）压成纯文本。 */
+function extractText(content) {
+  if (content == null) return '';
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((block) => (block && typeof block === 'object' && block.type === 'text' && typeof block.text === 'string' ? block.text : ''))
+      .filter(Boolean)
+      .join('\n');
   }
-  const rawPath = String(cfg.custom.path || '/api/v1/notifications/send').trim();
-  const normPath = rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
-  const method = ['POST', 'PUT', 'PATCH'].includes(String(cfg.custom.method || 'POST').toUpperCase())
-    ? String(cfg.custom.method).toUpperCase()
-    : 'POST';
-  const body = renderJsonTemplate(cfg.custom.bodyTemplate, {
+  if (typeof content === 'object' && typeof content.text === 'string') return content.text;
+  return '';
+}
+
+function clip(text, limit) {
+  const raw = String(text || '').replace(/\n{3,}/g, '\n\n').trim();
+  const max = Math.max(40, Number(limit) || 5000);
+  if (raw.length <= max) return raw;
+  return `${raw.slice(0, max).trimEnd()}…`;
+}
+
+/* ─────────────────────── 会话信息（标题 / 回复正文） ─────────────────────── */
+
+function cacheTitle(sessionId, title) {
+  if (!sessionId || !title) return;
+  sessionTitleCache.set(sessionId, { title, at: Date.now() });
+  if (sessionTitleCache.size > 200) {
+    const oldest = sessionTitleCache.keys().next().value;
+    sessionTitleCache.delete(oldest);
+  }
+}
+
+function cachedTitle(sessionId) {
+  const hit = sessionTitleCache.get(sessionId);
+  if (!hit) return '';
+  if (Date.now() - hit.at > 30 * 60 * 1000) {
+    sessionTitleCache.delete(sessionId);
+    return '';
+  }
+  return hit.title;
+}
+
+function parseHostResult(result) {
+  if (!result || result.isError) return null;
+  const blocks = Array.isArray(result.content) ? result.content : [];
+  const textBlock = blocks.find((item) => item && item.type === 'text');
+  if (!textBlock || typeof textBlock.text !== 'string') return null;
+  try {
+    return JSON.parse(textBlock.text);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 读取任务标题与（可选）最后一条 AI 回复正文。
+ * 主机未提供 history 服务时静默降级，不影响推送本身。
+ */
+async function readSessionSnapshot(sessionId, needReply) {
+  const empty = { title: cachedTitle(sessionId), sessionUrl: '', reply: '' };
+  if (!sessionId || !(cindy && cindy.host && typeof cindy.host.call === 'function')) return empty;
+  try {
+    const result = await cindy.host.call('cindy_helper', 'get_chat_history', {
+      session_ids: [sessionId],
+      roles: needReply ? ['assistant'] : ['assistant', 'user'],
+      limit: needReply ? 5 : 1,
+      order: 'desc',
+    });
+    const payload = parseHostResult(result);
+    if (!payload) return empty;
+    const meta = (payload.sessions && payload.sessions[sessionId]) || {};
+    let reply = '';
+    if (needReply && Array.isArray(payload.messages)) {
+      const row = payload.messages.find((item) => item && item.role === 'assistant' && extractText(item.content));
+      if (row) reply = extractText(row.content);
+    }
+    if (meta.title) cacheTitle(sessionId, meta.title);
+    return { title: meta.title || empty.title, sessionUrl: meta.sessionUrl || '', reply };
+  } catch {
+    return empty;
+  }
+}
+
+/* ───────────────────────────── 渠道发送 ───────────────────────────── */
+
+function targetLabel(target) {
+  return target.name || target.host || target.chatId || target.type;
+}
+
+async function sendCustom(target, payload, callId) {
+  if (!target.host) {
+    return { id: target.id, channel: 'custom', name: targetLabel(target), ok: false, error: '未配置服务器域名' };
+  }
+  const path = target.path.startsWith('/') ? target.path : `/${target.path}`;
+  const body = renderJsonTemplate(target.bodyTemplate, {
     title: payload.title,
     content: payload.click ? `${payload.message}\n\n${payload.click}` : payload.message,
     event: payload.event || 'manual',
@@ -139,71 +237,70 @@ async function sendCustom(cfg, connections, payload, callId) {
     sessionId: payload.sessionId || '',
   });
 
-  const req = {
-    url: `https://${conn.host}${normPath}`,
-    method,
+  const request = {
+    url: `https://${target.host}${path}`,
+    method: target.method,
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
     body,
     timeoutMs: 15000,
   };
-  if (callId) req.callId = callId;
-  const res = await cindy.fetch(req);
+  if (callId) request.callId = callId;
+  const res = await cindy.fetch(request);
   if (!res.ok) {
-    return { channel: 'custom', ok: false, host: conn.host, error: res.message || '请求失败' };
+    return { id: target.id, channel: 'custom', name: targetLabel(target), host: target.host, ok: false, error: res.message || '请求失败' };
   }
   if (res.status < 200 || res.status >= 300) {
     return {
+      id: target.id,
       channel: 'custom',
+      name: targetLabel(target),
+      host: target.host,
       ok: false,
-      host: conn.host,
       error: `HTTP ${res.status}: ${String(res.body || '').slice(0, 160)}`,
     };
   }
-  return { channel: 'custom', ok: true, host: conn.host, status: res.status };
+  return { id: target.id, channel: 'custom', name: targetLabel(target), host: target.host, ok: true, status: res.status };
 }
 
-async function sendNtfy(cfg, connections, payload, callId) {
-  const conn = pickConnection(connections, 'ntfy_server');
-  if (!conn || !conn.host) {
-    return { channel: 'ntfy', ok: false, error: '未添加 ntfy 服务器连接，请先在插件设置中添加域名和令牌' };
+async function sendNtfy(target, payload, callId) {
+  if (!target.host) {
+    return { id: target.id, channel: 'ntfy', name: targetLabel(target), ok: false, error: '未配置服务器域名' };
   }
-  const topic = String(payload.topic || cfg.ntfy.defaultTopic || 'cindy').trim();
+  const topic = String(payload.topic || target.topic || 'cindy').trim();
   if (!/^[-_A-Za-z0-9]{1,64}$/.test(topic)) {
-    return { channel: 'ntfy', ok: false, error: 'ntfy 主题格式无效（仅支持 1-64 位字母、数字、- 和 _）' };
+    return { id: target.id, channel: 'ntfy', name: targetLabel(target), ok: false, error: 'ntfy 主题格式无效' };
   }
 
   const headers = {
     'Content-Type': 'text/plain; charset=utf-8',
     Title: encodeRfc2047(payload.title || topic),
   };
-  const priority = payload.priority || cfg.ntfy.defaultPriority;
+  const priority = payload.priority || target.priority;
   if (priority && priority !== 'default') headers.Priority = String(priority);
   if (payload.click && String(payload.click).startsWith('https://')) headers.Click = String(payload.click);
-  if (payload.markdown != null ? Boolean(payload.markdown) : Boolean(cfg.ntfy.markdown)) {
-    headers.Markdown = 'yes';
-  }
-  if (Array.isArray(payload.tags) && payload.tags.length > 0) {
-    headers.Tags = payload.tags.join(',');
-  }
+  if (payload.markdown != null ? Boolean(payload.markdown) : Boolean(target.markdown)) headers.Markdown = 'yes';
+  if (Array.isArray(payload.tags) && payload.tags.length > 0) headers.Tags = payload.tags.join(',');
 
-  const req = {
-    url: `https://${conn.host}/${topic}`,
+  const request = {
+    url: `https://${target.host}/${topic}`,
     method: 'POST',
     headers,
     body: String(payload.message || ''),
     timeoutMs: 15000,
   };
-  if (callId) req.callId = callId;
-  const res = await cindy.fetch(req);
+  if (callId) request.callId = callId;
+  const res = await cindy.fetch(request);
   if (!res.ok) {
-    return { channel: 'ntfy', ok: false, host: conn.host, topic, error: res.message || '请求失败' };
+    return { id: target.id, channel: 'ntfy', name: targetLabel(target), host: target.host, topic, ok: false, error: res.message || '请求失败' };
   }
   if (res.status < 200 || res.status >= 300) {
     return {
+      id: target.id,
       channel: 'ntfy',
-      ok: false,
-      host: conn.host,
+      name: targetLabel(target),
+      host: target.host,
       topic,
+      ok: false,
       error: `HTTP ${res.status}: ${String(res.body || '').slice(0, 160)}`,
     };
   }
@@ -214,76 +311,92 @@ async function sendNtfy(cfg, connections, payload, callId) {
   } catch {
     msgId = null;
   }
-  return { channel: 'ntfy', ok: true, host: conn.host, topic, id: msgId, status: res.status };
+  return { id: target.id, channel: 'ntfy', name: targetLabel(target), host: target.host, topic, messageId: msgId, ok: true, status: res.status };
 }
 
-async function sendWxPusher(cfg, payload, callId) {
-  const uids = splitList(cfg.wxpusher.uids);
-  const topicIds = splitList(cfg.wxpusher.topicIds)
-    .map((v) => Number(v))
-    .filter((n) => Number.isInteger(n) && n > 0);
-  const contentType = payload.markdown ? 3 : Number(cfg.wxpusher.contentType || 1);
-
-  const req = {
-    method: 'wxpusher/send',
-    params: {
-      summary: payload.title || 'Cindy 通知',
-      content: payload.message || '',
-      uids,
-      topicIds,
-      contentType,
-      url: payload.click && String(payload.click).startsWith('https://') ? String(payload.click) : undefined,
-    },
-    timeoutMs: 20000,
+/** WxPusher / Telegram / Server酱 / Bark 统一交给随包 Node 工作进程。 */
+async function sendViaWorker(target, payload, callId) {
+  const params = {
+    summary: payload.title || `${BRAND} 通知`,
+    content: payload.message || '',
+    url: payload.click && String(payload.click).startsWith('https://') ? String(payload.click) : undefined,
+    markdown: payload.markdown == null ? undefined : Boolean(payload.markdown),
   };
-  if (callId) req.callId = callId;
-  const res = await cindy.node.request(req);
+  if (target.type === 'wxpusher') {
+    params.uids = splitList(target.uids);
+    params.topicIds = splitList(target.topicIds)
+      .map((value) => Number(value))
+      .filter((value) => Number.isInteger(value) && value > 0);
+    params.contentType = payload.markdown ? 3 : Number(target.contentType || 1);
+  }
+  if (target.type === 'telegram') params.chatId = target.chatId || '';
+  if (target.type === 'bark') params.group = target.group || 'Cindy';
+
+  const request = { method: `notify/${target.type}`, params, timeoutMs: 25000 };
+  if (callId) request.callId = callId;
+  const res = await cindy.node.request(request);
   if (!res.ok) {
-    return { channel: 'wxpusher', ok: false, error: res.message || 'WxPusher 调用失败' };
+    return { id: target.id, channel: target.type, name: targetLabel(target), ok: false, error: res.message || '调用本地工作进程失败' };
   }
   const inner = res.result || {};
   if (!inner.ok) {
-    return { channel: 'wxpusher', ok: false, error: inner.error || 'WxPusher 发送失败' };
+    return { id: target.id, channel: target.type, name: targetLabel(target), ok: false, error: inner.error || '发送失败' };
   }
-  return { channel: 'wxpusher', ok: true, count: inner.count || 1 };
+  return { id: target.id, channel: target.type, name: targetLabel(target), ok: true, detail: inner.count || inner.messageId || undefined };
 }
 
+function sendTarget(target, payload, callId) {
+  if (target.type === 'custom') return sendCustom(target, payload, callId);
+  if (target.type === 'ntfy') return sendNtfy(target, payload, callId);
+  return sendViaWorker(target, payload, callId);
+}
+
+/**
+ * 按配置的渠道顺序派发。
+ * - parallel：同时发送所有目标渠道
+ * - fallback：按顺序逐个发送，成功即停（上一个失败才继续下一个）
+ */
 async function dispatchNotifications(payload, opts) {
   const cfg = await loadConfig(false);
-  const target = (opts && opts.channel) || 'all';
   const callId = opts && opts.callId ? opts.callId : undefined;
-  const connections = await getConnections();
 
-  const tasks = [];
-  if (target === 'custom' || (target === 'all' && cfg.custom.enabled)) {
-    tasks.push(sendCustom(cfg, connections, payload, callId));
-  }
-  if (target === 'ntfy' || (target === 'all' && cfg.ntfy.enabled)) {
-    tasks.push(sendNtfy(cfg, connections, payload, callId));
-  }
-  if (target === 'wxpusher' || (target === 'all' && cfg.wxpusher.enabled)) {
-    tasks.push(sendWxPusher(cfg, payload, callId));
+  let targets;
+  if (opts && opts.targetId) {
+    targets = cfg.targets.filter((item) => item.id === opts.targetId);
+  } else {
+    const channel = (opts && opts.channel) || 'all';
+    targets = cfg.targets.filter((item) => item.enabled && (channel === 'all' || item.type === channel));
   }
 
-  if (tasks.length === 0) {
-    return {
-      sent: false,
-      results: [],
-      message: '未启用任何通知渠道，请前往插件设置开启并配置至少一个渠道（自建推送 / ntfy / WxPusher）。',
-    };
+  if (targets.length === 0) {
+    return { sent: false, results: [], message: '没有可用的推送渠道，请先在插件设置中添加并开启至少一个渠道。' };
   }
 
-  const results = await Promise.all(tasks);
-  const anyOk = results.some((r) => r.ok);
-  return { sent: anyOk, results };
+  const mode = cfg.auto.sendMode === 'fallback' ? 'fallback' : 'parallel';
+  const results = [];
+
+  if (mode === 'fallback' && targets.length > 1) {
+    for (const target of targets) {
+      const result = await sendTarget(target, payload, callId);
+      results.push(result);
+      if (result.ok) break;
+    }
+  } else {
+    const settled = await Promise.all(targets.map((target) => sendTarget(target, payload, callId)));
+    results.push(...settled);
+  }
+
+  return { sent: results.some((item) => item.ok), mode, results };
 }
 
+/* ───────────────────────────── 自动事件 ───────────────────────────── */
+
 function shouldThrottle(key, cooldownSeconds) {
-  const cd = Math.max(0, Number(cooldownSeconds || 0)) * 1000;
-  if (cd === 0) return false;
+  const windowMs = Math.max(0, Number(cooldownSeconds || 0)) * 1000;
+  if (windowMs === 0) return false;
   const now = Date.now();
   const prev = lastSentMap.get(key) || 0;
-  if (now - prev < cd) return true;
+  if (now - prev < windowMs) return true;
   lastSentMap.set(key, now);
   if (lastSentMap.size > 200) {
     const oldest = lastSentMap.keys().next().value;
@@ -292,179 +405,160 @@ function shouldThrottle(key, cooldownSeconds) {
   return false;
 }
 
-async function handleAutoEvent(msg) {
-  if (msg.dropped && msg.dropped > 0) {
-    pendingApprovals.clear();
-    pendingInputs.clear();
-  }
+function buildTitle(label, sessionTitle) {
+  return sessionTitle ? `${BRAND} · ${label} · ${sessionTitle}` : `${BRAND} · ${label}`;
+}
 
-  const data = msg.data || {};
+async function handleTurnEnd(cfg, data) {
+  const reason = data.endReason || 'completed';
+  if (reason === 'interrupted') return;
+
+  const isError = reason === 'error';
+  if (isError && !cfg.auto.onTurnError) return;
+  if (!isError && !cfg.auto.onTurnCompleted) return;
+
+  const minMs = Math.max(0, Number(cfg.auto.minDurationSeconds || 0)) * 1000;
+  if (!isError && Number(data.durationMs || 0) < minMs) return;
+
   const sessionId = data.sessionId || '';
+  if (shouldThrottle(`${sessionId}:turn:${reason}`, cfg.auto.cooldownSeconds)) return;
 
-  if (msg.name === 'did-approval-end') {
-    if (data.requestId) pendingApprovals.delete(data.requestId);
-    return;
-  }
-  if (msg.name === 'did-user-input-end') {
-    if (data.requestId) pendingInputs.delete(data.requestId);
-    return;
+  const snapshot = await readSessionSnapshot(sessionId, !isError);
+  const label = isError ? '任务出错' : '回复完成';
+  const meta = [data.durationMs != null ? `耗时 ${formatDuration(data.durationMs)}` : '', data.model ? `模型 ${data.model}` : '']
+    .filter(Boolean)
+    .join(' · ');
+
+  const reply = clip(snapshot.reply, cfg.auto.snippetLimit);
+  let message;
+  if (isError) {
+    message = `本轮任务异常结束${meta ? `（${meta}）` : ''}，请回到 Cindy 查看详情。`;
+  } else if (reply) {
+    message = reply;
+  } else {
+    message = `本轮回复已完成${meta ? `（${meta}）` : ''}，请回到 Cindy 查看结果。`;
   }
 
+  await dispatchNotifications({
+    title: buildTitle(label, snapshot.title),
+    message,
+    event: isError ? 'turn-error' : 'turn-completed',
+    sessionId,
+    click: snapshot.sessionUrl,
+    tags: isError ? ['warning'] : ['white_check_mark'],
+    priority: isError ? 'high' : undefined,
+  });
+}
+
+async function handleAttention(cfg, data, kind) {
+  const sessionId = data.sessionId || '';
+  const enabled = kind === 'approval' ? cfg.auto.onApproval : cfg.auto.onUserInput;
+  if (!enabled) return;
+  if (shouldThrottle(`${sessionId}:${kind}`, cfg.auto.cooldownSeconds)) return;
+
+  const snapshot = await readSessionSnapshot(sessionId, false);
+  const isApproval = kind === 'approval';
+  await dispatchNotifications({
+    title: buildTitle(isApproval ? '等待审批' : '等待回答', snapshot.title),
+    message: isApproval
+      ? '当前任务有待确认的权限或计划审批，处理完才会继续。'
+      : '当前任务向你发起了提问，回答后才会继续。',
+    event: isApproval ? 'approval' : 'user-input',
+    sessionId,
+    click: snapshot.sessionUrl,
+    tags: [isApproval ? 'bell' : 'question'],
+    priority: 'high',
+  });
+}
+
+async function handleAutoEvent(msg) {
+  if (msg.dropped && msg.dropped > 0) sessionTitleCache.clear();
   const cfg = await loadConfig(false);
   if (!cfg.auto.enabled) return;
 
-  if (msg.name === 'did-turn-end') {
-    const reason = data.endReason || 'completed';
-    if (reason === 'interrupted') return;
+  const data = msg.data || {};
+  if (msg.name === 'did-turn-end') await handleTurnEnd(cfg, data);
+  else if (msg.name === 'did-approval-start') await handleAttention(cfg, data, 'approval');
+  else if (msg.name === 'did-user-input-start') await handleAttention(cfg, data, 'input');
+}
 
-    const isError = reason === 'error';
-    if (isError && !cfg.auto.onTurnError) return;
-    if (!isError && !cfg.auto.onTurnCompleted) return;
+/* ───────────────────────────── Agent 工具 ───────────────────────────── */
 
-    const minMs = Math.max(0, Number(cfg.auto.minDurationSeconds || 0)) * 1000;
-    if (!isError && Number(data.durationMs || 0) < minMs) return;
+async function handleStatusTool(msg) {
+  const [cfg, secrets] = await Promise.all([
+    loadConfig(true),
+    (async () => {
+      try {
+        const res = await fetch('/secrets');
+        return res.ok ? await res.json() : [];
+      } catch {
+        return [];
+      }
+    })(),
+  ]);
 
-    if (shouldThrottle(`${sessionId}:turn:${reason}`, cfg.auto.cooldownSeconds)) return;
+  const savedSecrets = {};
+  for (const item of secrets || []) {
+    if (item && item.key) savedSecrets[item.key] = Boolean(item.saved);
+  }
 
-    const modelText = data.model ? `模型：${data.model}` : '';
-    const durText = data.durationMs != null ? `耗时：${formatDuration(data.durationMs)}` : '';
-    const details = [durText, modelText].filter(Boolean).join(' · ');
-    const title = isError ? 'Cindy 任务执行出错' : 'Cindy 任务回复完成';
-    const message = isError
-      ? `会话中的本轮任务已异常结束。${details ? `\n${details}` : ''}`
-      : `会话中的本轮回复已完成，请查看结果。${details ? `\n${details}` : ''}`;
+  await cindy.send({
+    type: 'tool-result',
+    callId: msg.callId,
+    ok: true,
+    result: {
+      auto: cfg.auto,
+      targets: cfg.targets,
+      secretsSaved: savedSecrets,
+    },
+  });
+}
 
-    await dispatchNotifications({
-      title,
+async function handleSendTool(msg) {
+  const args = msg.args || {};
+  const message = String(args.message || '').trim();
+  if (!message) {
+    await cindy.send({
+      type: 'tool-result',
+      callId: msg.callId,
+      ok: false,
+      errorCode: 'INVALID_ARGS',
+      message: 'message 不能为空',
+    });
+    return;
+  }
+
+  const outcome = await dispatchNotifications(
+    {
+      title: String(args.title || `${BRAND} 通知`).trim() || `${BRAND} 通知`,
       message,
-      event: isError ? 'turn-error' : 'turn-completed',
-      sessionId,
-      tags: isError ? ['warning'] : ['white_check_mark'],
-      priority: isError ? 'high' : undefined,
-    });
-    return;
-  }
+      topic: args.topic,
+      priority: args.priority,
+      click: args.click,
+      markdown: args.markdown,
+      event: 'manual',
+    },
+    { channel: args.channel || 'all', callId: msg.callId },
+  );
 
-  if (msg.name === 'did-approval-start') {
-    if (data.requestId) pendingApprovals.add(data.requestId);
-    if (!cfg.auto.onApproval) return;
-    if (shouldThrottle(`${sessionId}:approval`, cfg.auto.cooldownSeconds)) return;
-
-    await dispatchNotifications({
-      title: 'Cindy 等待你的审批',
-      message: '当前任务有待确认的权限或计划审批，请及时处理。',
-      event: 'approval',
-      sessionId,
-      tags: ['bell'],
-      priority: 'high',
-    });
-    return;
-  }
-
-  if (msg.name === 'did-user-input-start') {
-    if (data.requestId) pendingInputs.add(data.requestId);
-    if (!cfg.auto.onUserInput) return;
-    if (shouldThrottle(`${sessionId}:input`, cfg.auto.cooldownSeconds)) return;
-
-    await dispatchNotifications({
-      title: 'Cindy 正在等你回答',
-      message: '当前任务向你发起了提问，需要你选择或补充信息后才能继续。',
-      event: 'user-input',
-      sessionId,
-      tags: ['question'],
-      priority: 'high',
-    });
-  }
-}
-
-async function handleToolCall(msg) {
-  if (msg.tool === 'notify_status') {
-    const [cfg, connections, secrets] = await Promise.all([
-      loadConfig(true),
-      getConnections(),
-      getSecretsStatus(),
-    ]);
-    const customConn = pickConnection(connections, 'custom_push');
-    const ntfyConn = pickConnection(connections, 'ntfy_server');
-    const wxSecret = secrets.find((s) => s && s.key === 'wxpusher_app_token');
+  if (!outcome.sent) {
     await cindy.send({
       type: 'tool-result',
       callId: msg.callId,
-      ok: true,
-      result: {
-        auto: cfg.auto,
-        channels: {
-          custom: {
-            enabled: cfg.custom.enabled,
-            host: customConn ? customConn.host : null,
-            path: cfg.custom.path,
-            method: cfg.custom.method,
-          },
-          ntfy: {
-            enabled: cfg.ntfy.enabled,
-            host: ntfyConn ? ntfyConn.host : null,
-            defaultTopic: cfg.ntfy.defaultTopic,
-          },
-          wxpusher: {
-            enabled: cfg.wxpusher.enabled,
-            appTokenSaved: Boolean(wxSecret && wxSecret.saved),
-            uidsCount: splitList(cfg.wxpusher.uids).length,
-            topicIdsCount: splitList(cfg.wxpusher.topicIds).length,
-          },
-        },
-      },
+      ok: false,
+      errorCode: 'DELIVERY_FAILED',
+      message: outcome.message || outcome.results.map((item) => `${item.name}: ${item.error}`).join('; '),
     });
     return;
   }
 
-  if (msg.tool === 'notify_send') {
-    const args = msg.args || {};
-    const message = String(args.message || '').trim();
-    if (!message) {
-      await cindy.send({
-        type: 'tool-result',
-        callId: msg.callId,
-        ok: false,
-        errorCode: 'INVALID_ARGS',
-        message: 'message 不能为空',
-      });
-      return;
-    }
-
-    const outcome = await dispatchNotifications(
-      {
-        title: String(args.title || 'Cindy 通知').trim() || 'Cindy 通知',
-        message,
-        topic: args.topic,
-        priority: args.priority,
-        click: args.click,
-        markdown: args.markdown,
-        event: 'manual',
-      },
-      { channel: args.channel || 'all', callId: msg.callId },
-    );
-
-    if (!outcome.sent) {
-      await cindy.send({
-        type: 'tool-result',
-        callId: msg.callId,
-        ok: false,
-        errorCode: 'DELIVERY_FAILED',
-        message: outcome.message || outcome.results.map((r) => `${r.channel}: ${r.error}`).join('; '),
-      });
-      return;
-    }
-
-    await cindy.send({
-      type: 'tool-result',
-      callId: msg.callId,
-      ok: true,
-      result: outcome,
-    });
-  }
+  await cindy.send({ type: 'tool-result', callId: msg.callId, ok: true, result: outcome });
 }
+
+/* ───────────────────────────── 入口 ───────────────────────────── */
 
 const bc = new BroadcastChannel(CHANNEL_NAME);
+
 bc.onmessage = async (event) => {
   const msg = event.data || {};
   if (msg.type === 'settings-changed') {
@@ -475,12 +569,12 @@ bc.onmessage = async (event) => {
     await loadConfig(true);
     const outcome = await dispatchNotifications(
       {
-        title: msg.title || 'Cindy 自定义通知测试',
-        message: msg.message || '如果你看到这条消息，说明当前通知渠道已配置成功！',
+        title: msg.title || `${BRAND} · 测试通知`,
+        message: msg.message || '如果你看到这条消息，说明当前通知渠道已配置成功。',
         event: 'test',
         tags: ['white_check_mark'],
       },
-      { channel: msg.channel || 'all' },
+      { targetId: msg.targetId, channel: msg.channel || 'all' },
     );
     bc.postMessage({ type: 'test-result', requestId: msg.requestId, outcome });
   }
@@ -493,7 +587,8 @@ cindy.onHostMessage(async (msg) => {
     return;
   }
   if (msg.type === 'tool-call') {
-    await handleToolCall(msg);
+    if (msg.tool === 'notify_status') await handleStatusTool(msg);
+    else if (msg.tool === 'notify_send') await handleSendTool(msg);
   }
 });
 

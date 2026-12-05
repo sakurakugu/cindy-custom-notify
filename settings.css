@@ -2,9 +2,32 @@
   box-sizing: border-box;
 }
 
+/* 仅超出时显示滚动条，同时两侧对称预留滚动条槽位，避免卡片贴边或跳动 */
+html {
+  overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.32);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 128, 128, 0.48);
+}
+
 body {
   margin: 0;
-  padding: 8px 4px 12px;
+  padding: 10px 14px 14px;
   font-size: 13px;
   line-height: 1.5;
   color: var(--text-primary, #1f2328);
@@ -13,24 +36,28 @@ body {
 .wrap {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
+/* ── 主卡片 ─────────────────────────────── */
 .card {
   border: 1px solid var(--border-default, rgba(128, 128, 128, 0.24));
   border-radius: 10px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
   background: var(--surface-subtle, rgba(128, 128, 128, 0.04));
+  overflow: hidden;
 }
 
 .card-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
+  padding: 10px 12px;
+  user-select: none;
+}
+
+.head-main {
+  flex: 1;
+  min-width: 0;
 }
 
 .card-title {
@@ -38,16 +65,155 @@ body {
   font-size: 13.5px;
 }
 
-.card-sub {
-  font-size: 12px;
+.card-summary {
+  font-size: 11.5px;
   color: var(--text-secondary, #656d76);
-  margin-top: 2px;
+  margin-top: 1px;
 }
 
+.card-body {
+  padding: 0 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ── 已启用的渠道列表 ───────────────────── */
+.target-list,
+.add-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.empty-hint {
+  font-size: 12px;
+  color: var(--text-tertiary, #8b949e);
+  padding: 4px 2px;
+}
+
+.item-card {
+  border: 1px solid var(--border-default, rgba(128, 128, 128, 0.2));
+  border-radius: 8px;
+  background: var(--surface, transparent);
+}
+
+.item-card.paused .item-main {
+  opacity: 0.55;
+}
+
+.item-card.dragging {
+  opacity: 0.55;
+  border-style: dashed;
+}
+
+.item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.handle {
+  flex-shrink: 0;
+  cursor: grab;
+  color: var(--text-tertiary, #8b949e);
+  font-size: 12px;
+  letter-spacing: -2px;
+  line-height: 1;
+  padding: 2px 2px 2px 0;
+}
+
+.handle:active {
+  cursor: grabbing;
+}
+
+.item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.type-tag {
+  flex-shrink: 0;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(128, 128, 128, 0.14);
+  color: var(--text-secondary, #656d76);
+}
+
+.item-name {
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.item-sub {
+  font-size: 11.5px;
+  color: var(--text-tertiary, #8b949e);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.item-ops {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.chevron {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary, #656d76);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: transform 0.18s ease;
+}
+
+.chevron::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+.item-card.expanded .chevron {
+  transform: rotate(90deg);
+}
+
+.item-body {
+  display: none;
+  padding: 2px 10px 10px;
+  flex-direction: column;
+  gap: 9px;
+  border-top: 1px solid var(--border-default, rgba(128, 128, 128, 0.12));
+}
+
+.item-card.expanded .item-body {
+  display: flex;
+}
+
+/* ── 表单 ───────────────────────────────── */
 .checks {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px 16px;
+  gap: 10px 16px;
 }
 
 .check {
@@ -56,22 +222,13 @@ body {
   gap: 6px;
   cursor: pointer;
   user-select: none;
+  font-size: 12.5px;
 }
 
 .row-two {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 10px;
-}
-
-.row-secret {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.row-secret input {
-  flex: 1;
 }
 
 .field {
@@ -82,8 +239,38 @@ body {
 }
 
 .field > span {
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--text-secondary, #656d76);
+}
+
+.field-hint {
+  font-size: 11px;
+  color: var(--text-tertiary, #8b949e);
+  margin-top: -4px;
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-tertiary, #8b949e);
+}
+
+.chip {
+  padding: 2px 7px;
+  font-size: 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-default, rgba(128, 128, 128, 0.3));
+  background: transparent;
+  color: var(--text-secondary, #656d76);
+  cursor: pointer;
+}
+
+.chip:hover {
+  border-color: var(--accent, #2563eb);
+  color: var(--accent, #2563eb);
 }
 
 input[type="text"],
@@ -106,74 +293,23 @@ textarea {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-.conn-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.conn-item {
+.form-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--border-default, rgba(128, 128, 128, 0.22));
-  font-size: 12px;
-}
-
-.conn-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.badge {
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--accent-soft, rgba(59, 130, 246, 0.16));
-  color: var(--accent, #2563eb);
-}
-
-.conn-ops {
-  display: flex;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.secret-status {
-  font-size: 12px;
-  color: var(--text-secondary, #656d76);
-}
-
-.console-link {
-  font-size: 12px;
-  color: var(--accent, #2563eb);
-  text-decoration: none;
-  width: fit-content;
-}
-
-.console-link:hover {
-  text-decoration: underline;
-}
-
-.actions-inline {
-  display: flex;
-  gap: 8px;
-}
-
-.footer {
-  display: flex;
-  align-items: center;
+  gap: 10px;
   flex-wrap: wrap;
-  gap: 8px;
+  padding-top: 2px;
 }
 
+.form-foot-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* ── 按钮 ───────────────────────────────── */
 button {
   cursor: pointer;
   border-radius: 6px;
@@ -181,6 +317,8 @@ button {
   font: inherit;
   font-size: 12.5px;
   border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
 }
 
 .btn-primary {
@@ -189,19 +327,51 @@ button {
 }
 
 .btn-secondary {
-  background: transparent;
   border-color: var(--border-default, rgba(128, 128, 128, 0.35));
-  color: inherit;
 }
 
-.btn-ghost {
-  background: transparent;
-  color: var(--text-secondary, #656d76);
-  padding: 4px 8px;
+.btn-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 12px;
+  color: var(--accent, #2563eb);
+}
+
+.btn-link.danger {
+  color: #dc2626;
+}
+
+.btn-link:hover {
+  text-decoration: underline;
+}
+
+.btn-secondary:hover,
+.btn-primary:hover {
+  filter: brightness(1.05);
+}
+
+.console-link {
+  font-size: 11.5px;
+  color: var(--accent, #2563eb);
+  text-decoration: none;
+}
+
+.console-link:hover {
+  text-decoration: underline;
+}
+
+/* ── 底部 ───────────────────────────────── */
+.footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 2px;
 }
 
 .status-msg {
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--text-secondary, #656d76);
 }
 
@@ -213,12 +383,12 @@ button {
   color: #dc2626;
 }
 
-/* 开关样式 */
+/* ── Switch 开关 ────────────────────────── */
 .switch {
   position: relative;
   display: inline-block;
-  width: 36px;
-  height: 20px;
+  width: 34px;
+  height: 19px;
   flex-shrink: 0;
 }
 
@@ -240,8 +410,8 @@ button {
 .slider::before {
   content: "";
   position: absolute;
-  height: 14px;
-  width: 14px;
+  height: 13px;
+  width: 13px;
   left: 3px;
   bottom: 3px;
   background: #fff;
@@ -254,5 +424,5 @@ button {
 }
 
 .switch input:checked + .slider::before {
-  transform: translateX(16px);
+  transform: translateX(15px);
 }
