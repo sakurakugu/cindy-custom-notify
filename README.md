@@ -49,6 +49,7 @@ Cindy 插件：在任务回复完成、出错、等待审批或等待提问时�
 
 ```
 ghost.json      插件清单与权限声明
+assets/icon.png 插件图标（随包安装，每次安装都有）
 main.js         电子脑：事件监听、多渠道派发、工具实现
 node/worker.cjs 按需启动的 Node Worker（WxPusher / Telegram / Server酱 / Bark）
 i18n/           设置页多语言资源

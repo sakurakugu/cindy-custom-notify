@@ -2,6 +2,7 @@
   "schemaVersion": 3,
   "id": "custom-notify",
   "name": "自定义通知",
+  "icon": "assets/icon.png",
   "description": "通过自定义推送接口向手机等设备进行推送",
   "whenToUse": "需要向用户手机或桌面发送自定义推送通知、或查看当前自动通知配置时使用。",
   "locales": {
