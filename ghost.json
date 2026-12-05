@@ -15,10 +15,15 @@
   "command": "通知",
   "settingsHtml": "settings.html",
   "subscribe": {
-    "topics": ["turn", "activity"]
+    "topics": [
+      "turn",
+      "activity"
+    ]
   },
   "network": {
-    "hosts": ["wxpusher.zjiecode.com"],
+    "hosts": [
+      "wxpusher.zjiecode.com"
+    ],
     "connections": [
       {
         "key": "custom_push",
@@ -49,7 +54,9 @@
       {
         "key": "wxpusher_app_token",
         "label": "WxPusher AppToken",
-        "methods": ["wxpusher/send"],
+        "methods": [
+          "wxpusher/send"
+        ],
         "hint": "在 WxPusher 后台获取的 AT_ 开头的 AppToken",
         "url": "https://wxpusher.zjiecode.com/admin/main/app/appInfo"
       }
@@ -72,7 +79,12 @@
           },
           "channel": {
             "type": "string",
-            "enum": ["all", "custom", "ntfy", "wxpusher"],
+            "enum": [
+              "all",
+              "custom",
+              "ntfy",
+              "wxpusher"
+            ],
             "description": "目标渠道：all（全部已启用渠道，默认）、custom（自建推送）、ntfy、wxpusher"
           },
           "topic": {
@@ -81,7 +93,13 @@
           },
           "priority": {
             "type": "string",
-            "enum": ["min", "low", "default", "high", "urgent"],
+            "enum": [
+              "min",
+              "low",
+              "default",
+              "high",
+              "urgent"
+            ],
             "description": "仅 ntfy 有效：消息优先级"
           },
           "click": {
@@ -93,7 +111,9 @@
             "description": "是否以 Markdown 格式渲染正文"
           }
         },
-        "required": ["message"]
+        "required": [
+          "message"
+        ]
       }
     },
     {

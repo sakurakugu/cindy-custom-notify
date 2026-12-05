@@ -27,7 +27,7 @@ const I18N = {
     ntfyTopic: '默认主题（Topic）',
     ntfyPriority: '默认优先级',
     ntfyMarkdown: '启用 Markdown 渲染',
-    wxTitle: 'WxPusher 微信推送',
+    wxTitle: 'WxPusher 推送',
     wxSub: 'AppToken 加密存于主机保险库，支持 UID 与 Topic ID',
     wxConsole: '前往 WxPusher 控制台获取 AppToken ↗',
     wxUids: '接收者 UID（多个用逗号分隔）',
