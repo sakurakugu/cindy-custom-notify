@@ -8,8 +8,8 @@
     "en": "locales/en.json",
     "zh-CN": "locales/zh-CN.json"
   },
-  "version": "1.4.0",
-  "releaseNotes": "支持多实例推送渠道（同一类型可添加多个）；设置页分为自动通知规则、已启用的渠道（拖动排序 + Switch 开关 + 单条测试/编辑/删除）和新增推送渠道三张卡片；拆分独立 i18n.js；优化左右留白与滚动条对齐。",
+  "version": "1.5.0",
+  "releaseNotes": "i18n 拆分为 i18n/zh-cn.json 与 i18n/en.json；精简卡片说明与输入提示；删除增加二次确认；保存按钮统一为「保存设置」；测试消息同步支持中英文。",
   "minCindyVersion": "0.1.160",
   "entry": "main.js",
   "launch": "resident",

@@ -21,7 +21,7 @@ const TYPE_META = {
     labelKey: 'typeCustom',
     authKind: 'connection',
     connKey: 'custom_push',
-    hostPlaceholder: 'www.sakurakugu.com',
+    hostPlaceholder: 'www.你的域名.com',
     tokenPlaceholder: 'fn_push_...',
     console: null,
   },
@@ -29,7 +29,7 @@ const TYPE_META = {
     labelKey: 'typeNtfy',
     authKind: 'connection',
     connKey: 'ntfy_server',
-    hostPlaceholder: 'api.sakurakugu.com',
+    hostPlaceholder: 'api.你的域名.com',
     tokenPlaceholder: 'tk_... / fn_push_...',
     console: { href: 'https://docs.ntfy.sh/', labelKey: 'ntfyConsole' },
   },
@@ -67,18 +67,19 @@ const TYPE_META = {
   },
 };
 
-const I18N = window.CUSTOM_NOTIFY_I18N || { zh: {}, en: {} };
 const $ = (id) => document.getElementById(id);
 const bc = new BroadcastChannel(CHANNEL_NAME);
 
-let lang = 'zh';
+let dict = {};
+let fallbackDict = {};
 let config = { auto: { ...DEFAULT_AUTO }, targets: [] };
 let connections = [];
 let secrets = [];
 let editingTargetId = null;
+let confirmDeleteId = null;
 
 function t(key, vars) {
-  let text = (I18N[lang] && I18N[lang][key]) || (I18N.en && I18N.en[key]) || key;
+  let text = (dict && dict[key]) || (fallbackDict && fallbackDict[key]) || key;
   if (vars) {
     for (const [k, v] of Object.entries(vars)) text = text.replace(`{${k}}`, String(v));
   }
@@ -104,6 +105,37 @@ function setStatus(text, kind) {
   el.className = `status-msg${kind ? ` ${kind}` : ''}`;
 }
 
+/* ───────────────────────────── 语言包加载 ───────────────────────────── */
+
+async function loadLocaleFile(name) {
+  try {
+    const res = await fetch(`/i18n/${name}.json`);
+    if (!res.ok) return {};
+    const data = await res.json();
+    return data && typeof data === 'object' ? data : {};
+  } catch {
+    return {};
+  }
+}
+
+async function loadI18n() {
+  let langFile = 'zh-cn';
+  try {
+    const ctxRes = await fetch('/app-context');
+    if (ctxRes.ok) {
+      const ctx = await ctxRes.json();
+      const locale = String((ctx && (ctx.locale || ctx.language)) || '').toLowerCase();
+      langFile = locale.startsWith('zh') ? 'zh-cn' : locale ? 'en' : 'zh-cn';
+    }
+  } catch {
+    langFile = 'zh-cn';
+  }
+  document.documentElement.lang = langFile === 'zh-cn' ? 'zh-CN' : 'en';
+
+  fallbackDict = await loadLocaleFile('en');
+  dict = langFile === 'en' ? fallbackDict : await loadLocaleFile(langFile);
+}
+
 /* ───────────────────────────── 地址与凭证辅助 ───────────────────────────── */
 
 function normalizeHost(raw) {
@@ -124,13 +156,10 @@ function splitHostAndPath(raw) {
   };
 }
 
-function listConnHosts(connKey) {
-  const group = connections.find((item) => item && item.key === connKey);
-  return group && Array.isArray(group.connections) ? group.connections : [];
-}
-
 function hasSavedHost(connKey, host) {
-  return listConnHosts(connKey).some((item) => item.host === host);
+  const group = connections.find((item) => item && item.key === connKey);
+  const list = group && Array.isArray(group.connections) ? group.connections : [];
+  return list.some((item) => item.host === host);
 }
 
 function hasSavedSecret(secretKey) {
@@ -147,6 +176,7 @@ function newTargetId() {
 function buildFormHtml(type, prefix, initial) {
   const meta = TYPE_META[type];
   const v = initial || {};
+  const isEdit = Boolean(initial);
   const parts = [];
 
   parts.push(
@@ -157,26 +187,19 @@ function buildFormHtml(type, prefix, initial) {
   );
 
   if (meta.authKind === 'connection') {
-    const savedConns = listConnHosts(meta.connKey);
-    const chips = savedConns.length
-      ? `<div class="chip-row"><span>${t('existingHostsLabel')}</span>${savedConns
-          .map((c) => `<button type="button" class="chip" data-fill-host="${prefix}" data-host="${escapeAttr(c.host)}">${escapeAttr(c.host)}${c.tail ? ` ••••${escapeAttr(c.tail)}` : ''}</button>`)
-          .join('')}</div>`
-      : '';
+    const tokenPlaceholder = isEdit ? t('tokenKeepPlaceholder') : meta.tokenPlaceholder;
     parts.push(`
       <div class="row-two">
         ${field(t('hostLabel'), `<input type="text" id="${prefix}-host" value="${escapeAttr(v.host || '')}" placeholder="${escapeAttr(meta.hostPlaceholder)}" />`)}
-        ${field(t('tokenLabel'), `<input type="password" id="${prefix}-token" placeholder="${escapeAttr(meta.tokenPlaceholder)}" autocomplete="off" />`)}
+        ${field(t('tokenLabel'), `<input type="password" id="${prefix}-token" placeholder="${escapeAttr(tokenPlaceholder)}" autocomplete="off" />`)}
       </div>
-      ${chips}
-      <div class="field-hint">${t('hostHint')} · ${t('tokenReuseHint')}</div>
     `);
   } else {
     const saved = hasSavedSecret(meta.secretKey);
     parts.push(
       field(
         t(meta.tokenLabelKey),
-        `<input type="password" id="${prefix}-token" placeholder="${escapeAttr(saved ? t('tokenReuseHint') : meta.tokenPlaceholder)}" autocomplete="off" />`,
+        `<input type="password" id="${prefix}-token" placeholder="${escapeAttr(saved ? t('tokenKeepPlaceholder') : meta.tokenPlaceholder)}" autocomplete="off" />`,
       ),
     );
   }
@@ -290,7 +313,6 @@ async function readAndSaveForm(type, prefix, existing) {
     return target;
   }
 
-  // Secret 类型（WxPusher / Telegram / Server酱 / Bark）
   if (token) {
     const res = await fetch(`/secrets/${meta.secretKey}`, { method: 'PUT', body: JSON.stringify({ value: token }) });
     if (!res.ok) {
@@ -331,7 +353,6 @@ function renderRules() {
     <div class="card-head">
       <div class="head-main">
         <div class="card-title">${t('rulesTitle')}</div>
-        <div class="card-summary">${t('rulesSub')}</div>
       </div>
       <label class="switch">
         <input type="checkbox" id="autoEnabled"${auto.enabled !== false ? ' checked' : ''} />
@@ -380,7 +401,6 @@ function targetSubText(target) {
 
 function renderTargets() {
   $('enabledCardTitle').textContent = t('enabledCardTitle');
-  $('enabledCardHint').textContent = t('enabledCardHint');
   const box = $('targetList');
 
   if (config.targets.length === 0) {
@@ -392,12 +412,19 @@ function renderTargets() {
     .map((target) => {
       const meta = TYPE_META[target.type];
       const expanded = editingTargetId === target.id;
+      const confirming = confirmDeleteId === target.id;
       const displayName = targetDisplayName(target);
       const sub = targetSubText(target);
       const showSub = sub && sub !== displayName;
       const consoleLink = meta.console
         ? `<a class="console-link" href="${meta.console.href}">${t(meta.console.labelKey)}</a>`
         : '<span></span>';
+
+      const deleteOps = confirming
+        ? `<button type="button" class="btn-link danger strong" data-del-confirm="${escapeAttr(target.id)}">${t('confirmDelBtn')}</button>
+           <button type="button" class="btn-link muted" data-del-cancel="${escapeAttr(target.id)}">${t('cancelBtn')}</button>`
+        : `<button type="button" class="btn-link danger" data-del="${escapeAttr(target.id)}">${t('delBtn')}</button>`;
+
       return `
       <div class="item-card${target.enabled ? '' : ' paused'}${expanded ? ' expanded' : ''}" data-target-id="${escapeAttr(target.id)}">
         <div class="item-head">
@@ -410,7 +437,7 @@ function renderTargets() {
           <div class="item-ops">
             <button type="button" class="btn-link" data-test="${escapeAttr(target.id)}">${t('testBtn')}</button>
             <button type="button" class="btn-link" data-edit="${escapeAttr(target.id)}">${t('editBtn')}</button>
-            <button type="button" class="btn-link danger" data-del="${escapeAttr(target.id)}">${t('delBtn')}</button>
+            ${deleteOps}
             <label class="switch">
               <input type="checkbox" data-toggle="${escapeAttr(target.id)}"${target.enabled ? ' checked' : ''} />
               <span class="slider"></span>
@@ -436,7 +463,6 @@ function renderTargets() {
 
 function renderAddList() {
   $('addCardTitle').textContent = t('addCardTitle');
-  $('addCardHint').textContent = t('addCardHint');
 
   $('addList').innerHTML = CHANNEL_TYPES.map((type) => {
     const meta = TYPE_META[type];
@@ -468,24 +494,13 @@ function renderAddList() {
 
 /* ───────────────────────────── 事件绑定 ───────────────────────────── */
 
-function wireHostChips(scopeEl) {
-  scopeEl.querySelectorAll('[data-fill-host]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const prefix = btn.getAttribute('data-fill-host');
-      const host = btn.getAttribute('data-host');
-      const input = $(`${prefix}-host`);
-      if (input) input.value = host;
-    });
-  });
-}
-
 function wireTargets() {
   const box = $('targetList');
-  wireHostChips(box);
 
   box.querySelectorAll('[data-edit], [data-edit-toggle]').forEach((el) => {
     el.addEventListener('click', () => {
       const id = el.getAttribute('data-edit') || el.getAttribute('data-edit-toggle');
+      confirmDeleteId = null;
       editingTargetId = editingTargetId === id ? null : id;
       renderTargets();
     });
@@ -519,21 +534,40 @@ function wireTargets() {
       const id = btn.getAttribute('data-test');
       const target = config.targets.find((item) => item.id === id);
       if (!target) return;
+      confirmDeleteId = null;
       await persist(true);
       setStatus(t('testing', { name: targetDisplayName(target) }), '');
       bc.postMessage({
         type: 'test-send',
         requestId: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         targetId: id,
+        title: t('testMsgTitle'),
+        message: t('testMsgBody'),
       });
     });
   });
 
+  // 删除二次确认
   box.querySelectorAll('[data-del]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      confirmDeleteId = btn.getAttribute('data-del');
+      renderTargets();
+    });
+  });
+
+  box.querySelectorAll('[data-del-cancel]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      confirmDeleteId = null;
+      renderTargets();
+    });
+  });
+
+  box.querySelectorAll('[data-del-confirm]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const id = btn.getAttribute('data-del');
+      const id = btn.getAttribute('data-del-confirm');
       config.targets = config.targets.filter((item) => item.id !== id);
       if (editingTargetId === id) editingTargetId = null;
+      confirmDeleteId = null;
       await persist(true);
       setStatus(t('deletedOk'), 'ok');
       renderTargets();
@@ -552,7 +586,6 @@ function wireTargets() {
     });
   });
 
-  // 拖动排序仅作用于「已启用的渠道」列表
   box.querySelectorAll('.item-card').forEach((card) => {
     const handle = card.querySelector('.handle');
     if (!handle) return;
@@ -583,7 +616,6 @@ function wireTargets() {
 
 function wireAddList() {
   const box = $('addList');
-  wireHostChips(box);
 
   box.querySelectorAll('[data-add-toggle]').forEach((el) => {
     el.addEventListener('click', () => {
@@ -670,18 +702,8 @@ function handleTestResult(outcome) {
 }
 
 async function init() {
-  try {
-    const ctxRes = await fetch('/app-context');
-    if (ctxRes.ok) {
-      const ctx = await ctxRes.json();
-      const locale = String((ctx && (ctx.locale || ctx.language)) || '').toLowerCase();
-      lang = locale.startsWith('zh') ? 'zh' : locale ? 'en' : 'zh';
-    }
-  } catch {
-    lang = 'zh';
-  }
-
-  const [kvRaw] = await Promise.all([
+  const [, kvRaw] = await Promise.all([
+    loadI18n(),
     fetch('/kv').then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
     reloadConnections(),
     reloadSecrets(),
@@ -696,8 +718,8 @@ async function init() {
   renderTargets();
   renderAddList();
 
-  $('saveRules').textContent = t('saveRulesBtn');
-  $('saveRules').onclick = () => persist(false);
+  $('saveSettings').textContent = t('saveSettingsBtn');
+  $('saveSettings').onclick = () => persist(false);
 
   bc.onmessage = (event) => {
     const msg = event.data || {};

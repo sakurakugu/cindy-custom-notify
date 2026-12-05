@@ -38,13 +38,20 @@ Cindy 插件：在任务回复完成、出错、等待审批或等待提问时�
 - 或直接用自然语言让 Cindy 发送通知
 - 或在设置页点「测试」
 
+### 4. Agent 工具
+
+| 工具            | 作用                                           |
+| --------------- | ---------------------------------------------- |
+| `notify_send`   | 向启用渠道发送通知，返回各渠道结果             |
+| `notify_status` | 查询渠道开关、自动规则与连接状态（不返回密钥） |
+
 ## 目录结构
 
 ```
 ghost.json      插件清单与权限声明
 main.js         电子脑：事件监听、多渠道派发、工具实现
 node/worker.cjs 按需启动的 Node Worker（WxPusher / Telegram / Server酱 / Bark）
-i18n.js         设置页中英文文案字典
+i18n/           设置页多语言资源
 settings.html   设置页骨架
 settings.css    设置页样式
 settings.js     设置页交互（/kv、/secrets、/connections）

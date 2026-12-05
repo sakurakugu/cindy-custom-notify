@@ -567,10 +567,25 @@ bc.onmessage = async (event) => {
   }
   if (msg.type === 'test-send') {
     await loadConfig(true);
+    let fallbackTitle = `${BRAND} · 测试通知`;
+    let fallbackBody = '如果你看到这条消息，说明该推送渠道已配置成功。';
+    if (!msg.title || !msg.message) {
+      try {
+        const ctxRes = await fetch('/app-context');
+        const ctx = ctxRes.ok ? await ctxRes.json() : {};
+        const locale = String((ctx && (ctx.locale || ctx.language)) || '').toLowerCase();
+        if (locale && !locale.startsWith('zh')) {
+          fallbackTitle = `${BRAND} · Test Notification`;
+          fallbackBody = 'If you see this message, this notification channel is configured correctly.';
+        }
+      } catch {
+        // 默认中文
+      }
+    }
     const outcome = await dispatchNotifications(
       {
-        title: msg.title || `${BRAND} · 测试通知`,
-        message: msg.message || '如果你看到这条消息，说明当前通知渠道已配置成功。',
+        title: msg.title || fallbackTitle,
+        message: msg.message || fallbackBody,
         event: 'test',
         tags: ['white_check_mark'],
       },
