@@ -17,6 +17,15 @@ Cindy 插件：在任务回复完成、出错、等待审批或等待提问时�
 
 在 Cindy 中导入打包产物，或把当前网址复制给让 Agent 让它帮你安装。
 
+## 打包
+
+```powershell
+python tools/pack.py            # 校验 + 打包，产出 custom-notify-<版本>.cindy
+python tools/pack.py --check    # 只校验，不打包
+python tools/pack.py --out tmp/x.cindy
+python tools/pack.py --deterministic   # 固定时间戳，同一份源码出同一个包
+```
+
 ## 使用
 
 ### 1. 在设置页配置渠道
@@ -61,4 +70,5 @@ settings.html   设置页骨架
 settings.css    设置页样式
 settings.js     设置页交互（/kv、/secrets、/connections）
 locales/        清单文案本地化
+tools/pack.py  打包脚本：校验清单并生成 .cindy
 ```
