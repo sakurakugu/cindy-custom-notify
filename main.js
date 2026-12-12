@@ -224,11 +224,14 @@ function parseHostResult(result) {
 
 /**
  * 读取任务标题与（可选）最后一条 AI 回复正文。
+ * minCreatedMs：只接受该时间点之后创建的回复，避免 turn-end 时读到上一轮内容。
  * 主机未提供 history 服务时静默降级，不影响推送本身。
  */
-async function readSessionSnapshot(sessionId, needReply) {
-  const empty = { title: cachedTitle(sessionId), sessionUrl: '', reply: '' };
-  if (!sessionId || !(cindy && cindy.host && typeof cindy.host.call === 'function')) return empty;
+async function readSessionSnapshot(sessionId, needReply, minCreatedMs) {
+  const empty = { title: cachedTitle(sessionId), sessionUrl: '', reply: '', model: '' };
+  if (!sessionId || !(cindy && cindy.host && typeof cindy.host.call === 'function')) {
+    return empty;
+  }
   try {
     const result = await cindy.host.call('cindy_helper', 'get_chat_history', {
       session_ids: [sessionId],
@@ -237,18 +240,58 @@ async function readSessionSnapshot(sessionId, needReply) {
       order: 'desc',
     });
     const payload = parseHostResult(result);
-    if (!payload) return empty;
+    if (!payload) {
+      return empty;
+    }
     const meta = (payload.sessions && payload.sessions[sessionId]) || {};
     let reply = '';
+    let model = '';
     if (needReply && Array.isArray(payload.messages)) {
-      const row = payload.messages.find((item) => item && item.role === 'assistant' && extractText(item.content));
-      if (row) reply = extractText(row.content);
+      const minMs = Number(minCreatedMs) || 0;
+      const row = payload.messages.find(
+        (item) => item && item.role === 'assistant' && extractText(item.content) && messageTimeMs(item) >= minMs,
+      );
+      if (row) {
+        reply = extractText(row.content);
+        const agentMeta = row.agentMeta || row.agent_meta || {};
+        model = String(agentMeta.model || '');
+      }
     }
     if (meta.title) cacheTitle(sessionId, meta.title);
-    return { title: meta.title || empty.title, sessionUrl: meta.sessionUrl || '', reply };
+    return { title: meta.title || empty.title, sessionUrl: meta.sessionUrl || '', reply, model };
   } catch {
     return empty;
   }
+}
+
+/** 解析消息创建时间（毫秒），取不到时按 0 处理。 */
+function messageTimeMs(message) {
+  const raw = message && (message.createdAt || message.created_at);
+  const ms = raw ? Date.parse(raw) : NaN;
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+/**
+ * 读取本轮 AI 回复。
+ * did-turn-end 到达时本轮消息通常还没写入历史，直接读会拿到上一轮内容或空，
+ * 因此按退避重试，直到出现本轮时间点之后创建的回复；读不到再交给调用方兜底。
+ */
+async function readTurnReply(sessionId, turnStartMs) {
+  const waits = [0, 300, 700, 1200, 2000];
+  let best = { title: cachedTitle(sessionId), sessionUrl: '', reply: '', model: '' };
+  for (const wait of waits) {
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    const snapshot = await readSessionSnapshot(sessionId, true, turnStartMs);
+    const next = {
+      title: snapshot.title || best.title,
+      sessionUrl: snapshot.sessionUrl || best.sessionUrl,
+      reply: snapshot.reply,
+      model: snapshot.model || best.model,
+    };
+    best = next;
+    if (next.reply) return next;
+  }
+  return best;
 }
 
 /* ───────────────────────────── 渠道发送 ───────────────────────────── */
@@ -532,9 +575,13 @@ async function handleTurnEnd(cfg, data) {
   const sessionId = data.sessionId || '';
   if (shouldThrottle(`${sessionId}:turn:${reason}`, cfg.auto.cooldownSeconds)) return;
 
-  const snapshot = await readSessionSnapshot(sessionId, !isError);
+  // turn-end 时本轮消息可能还没落库：按本轮开始时间筛掉上一轮内容，短暂重试后再兜底。
+  const durationMs = Number(data.durationMs || 0);
+  const turnStartMs = durationMs > 0 ? Date.now() - durationMs : 0;
+  const snapshot = isError ? await readSessionSnapshot(sessionId, false) : await readTurnReply(sessionId, turnStartMs);
   const label = isError ? '任务出错' : '回复完成';
-  const meta = [data.durationMs != null ? `耗时 ${formatDuration(data.durationMs)}` : '', data.model ? `模型 ${data.model}` : '']
+  const modelName = data.model || snapshot.model;
+  const meta = [data.durationMs != null ? `耗时 ${formatDuration(data.durationMs)}` : '', modelName ? `模型 ${modelName}` : '']
     .filter(Boolean)
     .join(' · ');
 

@@ -10,7 +10,7 @@
     "zh-CN": "locales/zh-CN.json"
   },
   "version": "1.1.0",
-  "releaseNotes": "- notify_send 新增 targets 参数，可按目标 id 或备注名称挑选目标\n- 渠道开关改为只管控自动推送。",
+  "releaseNotes": "- notify_send 新增 targets 参数，可按目标 id 或备注名称挑选目标\n- 渠道开关改为只管控自动推送。\n- 修复第一轮消息读取失败的问题",
   "minCindyVersion": "0.1.160",
   "entry": "main.js",
   "launch": "resident",
