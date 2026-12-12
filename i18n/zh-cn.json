@@ -11,7 +11,7 @@
   "modeFallback": "按顺序发送，失败才发下一个",
   "snippetLimit": "正文长度上限（字符）",
 
-  "enabledCardTitle": "已启用的渠道",
+  "enabledCardTitle": "推送渠道",
   "enabledCardEmpty": "还没有添加推送渠道，请在下方新增",
   "addCardTitle": "新增推送渠道",
 

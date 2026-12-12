@@ -4,10 +4,10 @@
   "whenToUse": "Use when sending custom push notifications to a phone or desktop, or checking the current auto-notify settings.",
   "tools": {
     "notify_send": {
-      "description": "Send a push notification to the enabled notification channels and return per-channel delivery results."
+      "description": "Send a push notification through the configured notification channels and return per-channel delivery results."
     },
     "notify_status": {
-      "description": "Check send order, enabled channels, auto-trigger rules and configured connection status without exposing secrets."
+      "description": "Check send order, configured channels, auto-trigger rules and connection status without exposing secrets."
     }
   }
 }

@@ -11,7 +11,7 @@
   "modeFallback": "Send in order, next only on failure",
   "snippetLimit": "Message length limit (chars)",
 
-  "enabledCardTitle": "Enabled Channels",
+  "enabledCardTitle": "Push Channels",
   "enabledCardEmpty": "No notification channels yet — add one below",
   "addCardTitle": "Add Push Channel",
 

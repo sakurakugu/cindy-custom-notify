@@ -9,8 +9,8 @@
     "en": "locales/en.json",
     "zh-CN": "locales/zh-CN.json"
   },
-  "version": "1.0.0",
-  "releaseNotes": "1.0.0：支持自建推送接口、ntfy、WxPusher、Telegram、Server酱、Bark 多实例渠道，可在回复完成、出错、等待审批或提问时自动推送。开源代码：https://github.com/sakurakugu/cindy-custom-notify",
+  "version": "1.1.0",
+  "releaseNotes": "- notify_send 新增 targets 参数，可按目标 id 或备注名称挑选目标\n- 渠道开关改为只管控自动推送。",
   "minCindyVersion": "0.1.160",
   "entry": "main.js",
   "launch": "resident",
@@ -81,7 +81,7 @@
   "tools": [
     {
       "name": "notify_send",
-      "description": "向已启用的自定义通知渠道发送推送通知，返回各渠道发送结果。",
+      "description": "向自定义通知渠道发送推送通知，返回各渠道发送结果。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -97,6 +97,11 @@
             "type": "string",
             "enum": ["all", "custom", "ntfy", "wxpusher", "telegram", "serverchan", "bark"],
             "description": "目标渠道：all（全部已启用目标，默认）或指定某类渠道"
+          },
+          "targets": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "精确挑选发送目标：每项填目标 id（如 tgt_xxx）或备注名称，支持多个。"
           },
           "topic": {
             "type": "string",

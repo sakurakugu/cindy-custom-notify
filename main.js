@@ -384,25 +384,99 @@ function sendTarget(target, payload, callId) {
   return sendViaWorker(target, payload, callId);
 }
 
+/* ───────────────── 目标选择（按 id / 备注名 / 服务器地址） ───────────────── */
+
+/** 把 "a, b" 或 ["a", "b"] 归一成去重后的字符串数组。 */
+function normalizeSelectors(value) {
+  if (value == null) return [];
+  const list = Array.isArray(value) ? value : String(value).split(/[,，;；\n]+/);
+  const out = [];
+  for (const item of list) {
+    const key = String(item == null ? '' : item).trim();
+    if (!key) continue;
+    if (!out.some((seen) => seen.toLowerCase() === key.toLowerCase())) out.push(key);
+  }
+  return out;
+}
+
+/** 目标的可读地址：ntfy 为 host/topic，自建接口为 host+path，其它渠道留空。 */
+function targetAddress(target) {
+  if (target.type === 'ntfy') return `${target.host || ''}/${target.topic || ''}`;
+  if (target.type === 'custom') return `${target.host || ''}${target.path || ''}`;
+  return '';
+}
+
+function matchTargets(targets, selectors) {
+  const picked = [];
+  const unmatched = [];
+  for (const selector of selectors) {
+    const key = selector.toLowerCase();
+    const hits = targets.filter((target) =>
+      [target.id, target.name, targetAddress(target)]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase() === key),
+    );
+    if (hits.length === 0) {
+      unmatched.push(selector);
+      continue;
+    }
+    for (const hit of hits) if (!picked.includes(hit)) picked.push(hit);
+  }
+  return { picked, unmatched };
+}
+
+function describeTargets(targets) {
+  return targets.map((target) => (target.name ? `${target.name}(${target.id})` : target.id)).join('、');
+}
+
 /**
- * 按配置的渠道顺序派发。
- * - parallel：同时发送所有目标渠道
- * - fallback：按顺序逐个发送，成功即停（上一个失败才继续下一个）
+ * 派发通知。
+ * - opts.targets：按 id / 备注名 / host/topic 精确挑选目标（显式指定时不受启用开关限制）
+ * - opts.channel：按渠道类型筛选（all 或 custom/ntfy/…）；填非类型值时会当作目标选择器
+ * - opts.automatic：自动事件专用，只看启用开关的渠道；手动发送传 false/不传
+ * - parallel：同时发送所有选中目标；fallback：按顺序发送，成功即停
  */
 async function dispatchNotifications(payload, opts) {
   const cfg = await loadConfig(false);
-  const callId = opts && opts.callId ? opts.callId : undefined;
+  const other = opts || {};
+  const callId = other.callId;
+
+  const selectors = [];
+  if (other.targetId) selectors.push(String(other.targetId).trim());
+  for (const key of normalizeSelectors(other.targets)) {
+    if (!selectors.some((seen) => seen.toLowerCase() === key.toLowerCase())) selectors.push(key);
+  }
+
+  const channel = String(other.channel || 'all').trim() || 'all';
+  if (channel !== 'all' && !CHANNEL_TYPES.includes(channel)) {
+    if (!selectors.some((seen) => seen.toLowerCase() === channel.toLowerCase())) selectors.push(channel);
+  }
 
   let targets;
-  if (opts && opts.targetId) {
-    targets = cfg.targets.filter((item) => item.id === opts.targetId);
+  let unmatched = [];
+  const automatic = Boolean(other.automatic);
+  if (selectors.length > 0) {
+    const matched = matchTargets(cfg.targets, selectors);
+    targets = matched.picked;
+    unmatched = matched.unmatched;
   } else {
-    const channel = (opts && opts.channel) || 'all';
-    targets = cfg.targets.filter((item) => item.enabled && (channel === 'all' || item.type === channel));
+    // 启用开关只管控自动推送；手动发送（工具调用、设置页测试）不看开关
+    targets = cfg.targets.filter(
+      (item) => (!automatic || item.enabled) && (channel === 'all' || item.type === channel),
+    );
   }
 
   if (targets.length === 0) {
-    return { sent: false, results: [], message: '没有可用的推送渠道，请先在插件设置中添加并开启至少一个渠道。' };
+    const configured = cfg.targets.filter((item) => channel === 'all' || item.type === channel);
+    let message;
+    if (unmatched.length > 0) {
+      message = `未找到指定目标：${unmatched.join('、')}。当前已配置的目标：${describeTargets(cfg.targets) || '（无）'}`;
+    } else if (automatic && configured.length > 0) {
+      message = '匹配到的渠道开关都已关闭，自动通知不会发送（开关只影响自动推送）。';
+    } else {
+      message = '没有可用的推送渠道，请先在插件设置中添加至少一个渠道。';
+    }
+    return { sent: false, results: [], unmatched, message };
   }
 
   const mode = cfg.auto.sendMode === 'fallback' ? 'fallback' : 'parallel';
@@ -419,7 +493,9 @@ async function dispatchNotifications(payload, opts) {
     results.push(...settled);
   }
 
-  return { sent: results.some((item) => item.ok), mode, results };
+  const outcome = { sent: results.some((item) => item.ok), mode, results };
+  if (unmatched.length > 0) outcome.unmatched = unmatched;
+  return outcome;
 }
 
 /* ───────────────────────────── 自动事件 ───────────────────────────── */
@@ -472,15 +548,18 @@ async function handleTurnEnd(cfg, data) {
     message = `本轮回复已完成${meta ? `（${meta}）` : ''}，请回到 Cindy 查看结果。`;
   }
 
-  await dispatchNotifications({
-    title: buildTitle(label, snapshot.title),
-    message,
-    event: isError ? 'turn-error' : 'turn-completed',
-    sessionId,
-    click: snapshot.sessionUrl,
-    tags: isError ? ['warning'] : ['white_check_mark'],
-    priority: isError ? 'high' : undefined,
-  });
+  await dispatchNotifications(
+    {
+      title: buildTitle(label, snapshot.title),
+      message,
+      event: isError ? 'turn-error' : 'turn-completed',
+      sessionId,
+      click: snapshot.sessionUrl,
+      tags: isError ? ['warning'] : ['white_check_mark'],
+      priority: isError ? 'high' : undefined,
+    },
+    { automatic: true },
+  );
 }
 
 async function handleAttention(cfg, data, kind) {
@@ -491,17 +570,20 @@ async function handleAttention(cfg, data, kind) {
 
   const snapshot = await readSessionSnapshot(sessionId, false);
   const isApproval = kind === 'approval';
-  await dispatchNotifications({
-    title: buildTitle(isApproval ? '等待审批' : '等待回答', snapshot.title),
-    message: isApproval
-      ? '当前任务有待确认的权限或计划审批，处理完才会继续。'
-      : '当前任务向你发起了提问，回答后才会继续。',
-    event: isApproval ? 'approval' : 'user-input',
-    sessionId,
-    click: snapshot.sessionUrl,
-    tags: [isApproval ? 'bell' : 'question'],
-    priority: 'high',
-  });
+  await dispatchNotifications(
+    {
+      title: buildTitle(isApproval ? '等待审批' : '等待回答', snapshot.title),
+      message: isApproval
+        ? '当前任务有待确认的权限或计划审批，处理完才会继续。'
+        : '当前任务向你发起了提问，回答后才会继续。',
+      event: isApproval ? 'approval' : 'user-input',
+      sessionId,
+      click: snapshot.sessionUrl,
+      tags: [isApproval ? 'bell' : 'question'],
+      priority: 'high',
+    },
+    { automatic: true },
+  );
 }
 
 async function handleAutoEvent(msg) {
@@ -561,6 +643,8 @@ async function handleSendTool(msg) {
     return;
   }
 
+  // targets / target 都可以，单个字符串或数组都接受；channel 填非类型值时同样按目标选择器处理
+  const selectors = normalizeSelectors(args.targets != null ? args.targets : args.target);
   const outcome = await dispatchNotifications(
     {
       title: String(args.title || `${BRAND} 通知`).trim() || `${BRAND} 通知`,
@@ -571,7 +655,7 @@ async function handleSendTool(msg) {
       markdown: args.markdown,
       event: 'manual',
     },
-    { channel: args.channel || 'all', callId: msg.callId },
+    { channel: args.channel || 'all', targets: selectors, callId: msg.callId },
   );
 
   if (!outcome.sent) {
